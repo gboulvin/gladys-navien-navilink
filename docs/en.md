@@ -1,20 +1,35 @@
 # Navien NaviLink
 
-Chaudières et chauffe-eau Navien
+Control and monitor your Navien boilers and water heaters through the NaviLink cloud.
 
 ## Installation
 
-1. In Gladys, open **Integrations**, then the external integrations store.
-2. Search for **Navien NaviLink** and click **Install**.
-3. Wait for the container to start: the integration shows up in the list.
+In Gladys, open **Integrations**, then the external integrations store, search for **Navien NaviLink** and click **Install**. Wait for the container to start.
 
 ## Configuration
 
-Open the **Configuration** tab of the integration and fill in the requested fields. Each field is explained on the screen. Save: the integration connects and shows its status.
+Open the **Configuration** tab and fill in:
 
-## Usage
+- **E-mail** and **Password** of your NaviLink app account;
+- **Unit of your account**: the unit the NaviLink app shows temperatures in (values are converted to °C);
+- **Refresh interval**: how often the cloud is read (60 s minimum);
+- **Cloud API address**: change it only if Navien gives your region another server.
 
-The devices found by the integration show up in Gladys. You can add them to your dashboards and use them in your scenes.
+Save, then use **Test the connection**: the integration tells how many units it found. Go to **Discovery** to add them.
+
+## Devices
+
+Each unit shows up as one device: power (on/off), target temperature, hot water temperature, burner active and error code.
+
+## Scenes and dashboards
+
+- **Triggers**: _Error reported_ (a unit reports a new error code, with the `error_code` variable) and _Unit offline_. Each fires once per change, not on every refresh.
+- **Actions**: _Set the target temperature_ (30 to 70 °C), _Turn a unit on or off_ and _Refresh the data_.
+- **Widget** _Navien status_: hot water temperature and connection of each unit, with a refresh button.
+
+## Limits
+
+The integration works through the Navien cloud only (no local mode): it needs an internet connection and your NaviLink account. The cloud API is not officially documented; if your region uses another server, set it in **Cloud API address**.
 
 ## Help
 

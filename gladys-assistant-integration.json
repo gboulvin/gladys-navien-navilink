@@ -3,177 +3,400 @@
   "type": "device",
   "name": "Navien NaviLink",
   "description": {
-    "en": "Chaudières et chauffe-eau Navien",
-    "fr": "Intégration Navien NaviLink pour Gladys Assistant.",
-    "de": "Navien NaviLink-Integration für Gladys Assistant.",
-    "es": "Integración de Navien NaviLink para Gladys Assistant."
+    "en": "Control and monitor your Navien boilers and water heaters via the NaviLink cloud",
+    "fr": "Pilotez et suivez vos chaudières et chauffe-eau Navien via le cloud NaviLink",
+    "de": "Navien-Heizkessel und Warmwasserbereiter über die NaviLink-Cloud steuern",
+    "es": "Controle sus calderas y calentadores Navien mediante la nube NaviLink"
   },
   "version": "1.0.0",
   "docker_image": "ghcr.io/gboulvin/gladys-navien-navilink:1.0.0",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-navien-navilink/main/cover.png",
   "categories": ["climate"],
-  "transports": ["local", "cloud"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
-      "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+      "label": {
+        "en": "NaviLink account",
+        "fr": "Compte NaviLink",
+        "de": "NaviLink-Konto",
+        "es": "Cuenta NaviLink"
       },
-      "links": [
-        {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
-        }
-      ]
+      "description": {
+        "en": "Sign in with the e-mail and password of your NaviLink app. Your units are read from the Navien cloud.",
+        "fr": "Connectez-vous avec l'e-mail et le mot de passe de votre application NaviLink. Vos appareils sont lus depuis le cloud Navien.",
+        "de": "Melden Sie sich mit E-Mail und Passwort Ihrer NaviLink-App an. Ihre Geräte werden aus der Navien-Cloud gelesen.",
+        "es": "Inicie sesión con el correo y la contraseña de su app NaviLink. Sus aparatos se leen desde la nube de Navien."
+      }
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
+      "key": "email",
+      "type": "string",
       "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "label": {
+        "en": "E-mail",
+        "fr": "E-mail",
+        "de": "E-Mail",
+        "es": "Correo electrónico"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "placeholder": {
+        "en": "e.g. name@example.com",
+        "fr": "ex. nom@exemple.fr",
+        "de": "z. B. name@beispiel.de",
+        "es": "p. ej. nombre@ejemplo.es"
+      }
     },
     {
-      "key": "unit",
+      "key": "password",
+      "type": "secret",
+      "required": true,
+      "label": {
+        "en": "Password",
+        "fr": "Mot de passe",
+        "de": "Passwort",
+        "es": "Contraseña"
+      }
+    },
+    {
+      "key": "temperature_unit",
       "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
       "required": false,
       "default": "celsius",
+      "label": {
+        "en": "Unit of your account",
+        "fr": "Unité de votre compte",
+        "de": "Einheit Ihres Kontos",
+        "es": "Unidad de su cuenta"
+      },
+      "description": {
+        "en": "Unit the NaviLink app shows temperatures in.",
+        "fr": "Unité des températures dans l’application NaviLink.",
+        "de": "Einheit der Temperaturen in der NaviLink-App.",
+        "es": "Unidad de las temperaturas en la app NaviLink."
+      },
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "celsius",
+          "label": {
+            "en": "Celsius",
+            "fr": "Celsius",
+            "de": "Celsius",
+            "es": "Celsius"
+          }
+        },
+        {
+          "value": "fahrenheit",
+          "label": {
+            "en": "Fahrenheit",
+            "fr": "Fahrenheit",
+            "de": "Fahrenheit",
+            "es": "Fahrenheit"
+          }
+        }
       ]
     },
     {
       "key": "poll_frequency",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
-      },
       "required": false,
-      "default": 300,
+      "default": 120,
       "min": 60,
-      "max": 3600
+      "max": 3600,
+      "label": {
+        "en": "Refresh interval (s)",
+        "fr": "Intervalle de rafraîchissement (s)",
+        "de": "Aktualisierungsintervall (s)",
+        "es": "Intervalo de actualización (s)"
+      },
+      "description": {
+        "en": "How often the cloud is read, in seconds (one minute minimum).",
+        "fr": "Fréquence de lecture du cloud, en secondes (une minute minimum).",
+        "de": "Wie oft die Cloud gelesen wird, in Sekunden (mindestens eine Minute).",
+        "es": "Frecuencia de lectura de la nube, en segundos (mínimo un minuto)."
+      }
+    },
+    {
+      "key": "api_url",
+      "type": "string",
+      "required": false,
+      "default": "https://uscv2.naviensmartcontrol.com/api/v2.1",
+      "label": {
+        "en": "Cloud API address",
+        "fr": "Adresse de l’API cloud",
+        "de": "Adresse der Cloud-API",
+        "es": "Dirección de la API en la nube"
+      },
+      "description": {
+        "en": "Change only if Navien gives your region another server.",
+        "fr": "À changer seulement si Navien indique un autre serveur pour votre région.",
+        "de": "Nur ändern, wenn Navien für Ihre Region einen anderen Server angibt.",
+        "es": "Cambie solo si Navien indica otro servidor para su región."
+      }
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "test_connection",
+      "timeout_seconds": 30,
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      }
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "error_raised",
+      "label": {
+        "en": "Error reported",
+        "fr": "Erreur signalée",
+        "de": "Fehler gemeldet",
+        "es": "Error notificado"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "A Navien unit reports a new error code.",
+        "fr": "Un appareil Navien signale un nouveau code d’erreur.",
+        "de": "Ein Navien-Gerät meldet einen neuen Fehlercode.",
+        "es": "Un aparato Navien notifica un nuevo código de error."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "label": {
+            "en": "Unit",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Aparato"
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "device",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Unit",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Aparato"
+          }
+        },
+        {
+          "key": "error_code",
+          "type": "number",
+          "label": {
+            "en": "Error code",
+            "fr": "Code d’erreur",
+            "de": "Fehlercode",
+            "es": "Código de error"
+          }
+        }
+      ]
+    },
+    {
+      "key": "device_offline",
+      "label": {
+        "en": "Unit offline",
+        "fr": "Appareil hors ligne",
+        "de": "Gerät offline",
+        "es": "Aparato sin conexión"
+      },
+      "description": {
+        "en": "A Navien unit loses its connection to the cloud.",
+        "fr": "Un appareil Navien perd sa connexion au cloud.",
+        "de": "Ein Navien-Gerät verliert die Verbindung zur Cloud.",
+        "es": "Un aparato Navien pierde la conexión con la nube."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Unit",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Aparato"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "device",
+          "type": "string",
+          "label": {
+            "en": "Unit",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Aparato"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "set_target_temperature",
+      "timeout_seconds": 30,
+      "label": {
+        "en": "Set the target temperature",
+        "fr": "Régler la température cible",
+        "de": "Zieltemperatur einstellen",
+        "es": "Ajustar la temperatura objetivo"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Set the hot water target temperature, in °C.",
+        "fr": "Règle la température cible de l’eau chaude, en °C.",
+        "de": "Stellt die Warmwasser-Zieltemperatur in °C ein.",
+        "es": "Ajusta la temperatura objetivo del agua caliente, en °C."
+      },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Unit",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Aparato"
+          },
           "required": true
+        },
+        {
+          "key": "temperature",
+          "type": "number",
+          "required": true,
+          "min": 30,
+          "max": 70,
+          "default": 50,
+          "label": {
+            "en": "Temperature (°C)",
+            "fr": "Température (°C)",
+            "de": "Temperatur (°C)",
+            "es": "Temperatura (°C)"
+          }
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "target_temperature",
+          "type": "number",
+          "label": {
+            "en": "Target temperature (°C)",
+            "fr": "Température cible (°C)",
+            "de": "Zieltemperatur (°C)",
+            "es": "Temperatura objetivo (°C)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "set_power",
+      "timeout_seconds": 30,
+      "label": {
+        "en": "Turn a unit on or off",
+        "fr": "Allumer ou éteindre un appareil",
+        "de": "Gerät ein- oder ausschalten",
+        "es": "Encender o apagar un aparato"
+      },
+      "description": {
+        "en": "Switch a Navien unit on or off.",
+        "fr": "Allume ou éteint un appareil Navien.",
+        "de": "Schaltet ein Navien-Gerät ein oder aus.",
+        "es": "Enciende o apaga un aparato Navien."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Unit",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Aparato"
+          },
+          "required": true
+        },
+        {
+          "key": "power",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "required": true,
+          "default": true,
+          "label": {
+            "en": "On",
+            "fr": "Allumé",
+            "de": "Ein",
+            "es": "Encendido"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "key": "power",
+          "type": "boolean",
+          "label": {
+            "en": "Unit on",
+            "fr": "Appareil allumé",
+            "de": "Gerät an",
+            "es": "Aparato encendido"
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh",
+      "timeout_seconds": 30,
+      "label": {
+        "en": "Refresh the data",
+        "fr": "Rafraîchir les données",
+        "de": "Daten aktualisieren",
+        "es": "Actualizar los datos"
+      },
+      "description": {
+        "en": "Read the Navien cloud right now.",
+        "fr": "Lit le cloud Navien immédiatement.",
+        "de": "Liest die Navien-Cloud sofort.",
+        "es": "Lee la nube de Navien de inmediato."
+      },
+      "outputs": [
+        {
+          "key": "devices",
+          "type": "number",
+          "label": {
+            "en": "Units found",
+            "fr": "Appareils trouvés",
+            "de": "Gefundene Geräte",
+            "es": "Aparatos encontrados"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "navien_status",
+      "icon": "thermometer",
+      "action_timeout_seconds": 30,
+      "label": {
+        "en": "Navien status",
+        "fr": "État Navien",
+        "de": "Navien-Status",
+        "es": "Estado Navien"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Hot water temperature and connection of each Navien unit.",
+        "fr": "Température d’eau chaude et connexion de chaque appareil Navien.",
+        "de": "Warmwassertemperatur und Verbindung jedes Navien-Geräts.",
+        "es": "Temperatura del agua caliente y conexión de cada aparato Navien."
+      }
     }
   ]
 }
