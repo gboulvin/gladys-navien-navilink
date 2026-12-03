@@ -1,153 +1,211 @@
-// -----------------------------------------------------------------------------
-// Device registry.
+// Device registry and cloud state of the integration.
 //
-// Add or remove device types here. Each device lives in its own file and
-// exposes the same shape:
-//   - key                        : short identifier (used in logs)
-//   - deviceExternalId(gladys)   : the device external_id (for dispatch)
-//   - buildDevice(gladys, config): the discovery payload sent to Gladys. Every
-//     feature carries `name`, `min`, `max`, `read_only` and `has_feedback`,
-//     even a text or image one (min: 0, max: 0): see switchDevice.js
-//   - onPoll(gladys, config)      (optional): periodic read, for a device
-//     published with a `poll_frequency` (see createPoller below)
-//   - onSetValue(gladys, {...})   (optional): run a user command
-//   - onGetImage(gladys, {...})   (optional): fresh camera capture, resolved
-//     as an `image/jpg;base64,...` string (cameras only)
-//   - startPush(gladys, config)   (optional): subscribe to a real-time stream
-//   - transport(gladys, config)   (optional): effective transport of the
-//     device, shown as a badge in Gladys. Either a plain string ('local' |
-//     'cloud' | 'unreachable') or an object `{ transport, degraded, message }`
-//     to also flag the "works, but not nominal" state (orange dot + tooltip)
-//   - identify(gladys, {...})     (optional): make the physical device signal
-//     itself (blink...), used by the `identify` manifest action
-//   - actions                     (optional): manifest action handlers, keyed
-//     by the action `key` declared in gladys-assistant-integration.json
-//   - sceneTriggers               (optional): keys of the manifest
-//     `scene_triggers` the device fires with `gladys.publishSceneEvent`
-// -----------------------------------------------------------------------------
+// One module-level store holds the cloud client and the last known record of
+// every boiler. `refresh` is the only place that reads the cloud: it publishes
+// the states and fires the scene triggers on transitions.
 
-import { DEVICE_POLL_FREQUENCIES } from '@gladysassistant/integration-sdk';
-import { weatherStation } from './weatherStation.js';
-import { switchDevice } from './switchDevice.js';
-import { light } from './light.js';
-import { plug } from './plug.js';
-import { motionSensor } from './motionSensor.js';
-import { camera } from './camera.js';
+import { createLogger, DEVICE_TRANSPORTS } from '@gladysassistant/integration-sdk';
+import { NaviLinkClient } from '../navilink.js';
+import { isConfigured } from '../config.js';
+import {
+  DEVICE_TYPE,
+  FEATURE,
+  TARGET_MAX_C,
+  TARGET_MIN_C,
+  buildDevice,
+  buildStates,
+  deviceExternalId,
+} from './boiler.js';
 
-export const DEVICE_BLUEPRINTS = [weatherStation, switchDevice, light, plug, motionSensor, camera];
+const logger = createLogger({ name: 'navilink' });
 
-// Every scene trigger key the devices fire: each one must be declared in the
-// manifest `scene_triggers` field, or the core answers 404 (see the tests).
-export const SCENE_TRIGGER_KEYS = DEVICE_BLUEPRINTS.flatMap((bp) => bp.sceneTriggers ?? []);
+export const ERROR_RAISED_TRIGGER = 'error_raised';
+export const DEVICE_OFFLINE_TRIGGER = 'device_offline';
+// Every scene trigger the code fires: each one must be declared in the manifest.
+export const SCENE_TRIGGER_KEYS = [ERROR_RAISED_TRIGGER, DEVICE_OFFLINE_TRIGGER];
 
-/**
- * Build the discovery payload for Gladys (all devices).
- */
-export function buildDiscoveredDevices(gladys, config) {
-  return DEVICE_BLUEPRINTS.map((bp) => bp.buildDevice(gladys, config));
-}
+// Gladys' poll ticks drift: a read due within the next half-minute runs now.
+const POLL_TOLERANCE_MS = 30_000;
 
-/**
- * Find the blueprint that owns a given device, from its external_id
- * (used to route onPoll / onSetValue / onGetImage to the right device).
- */
-export function findBlueprintByDevice(gladys, device) {
-  return DEVICE_BLUEPRINTS.find((bp) => bp.deviceExternalId(gladys) === device.external_id);
-}
+const store = {
+  createClient: (cfg) => new NaviLinkClient(cfg),
+  client: null,
+  clientKey: '',
+  records: new Map(),
+  lastRead: 0,
+  lastError: null,
+};
 
-// Gladys' poll ticks drift by a few milliseconds: a read due within the next
-// half-minute runs now, so a 300 s interval does not slip to 360 s.
-const POLL_TOLERANCE_MS = DEVICE_POLL_FREQUENCIES.EVERY_MINUTES / 2;
-
-/**
- * Create the `onPoll` dispatcher: route the poll to the owner blueprint, at
- * the refresh interval the user chose (`poll_frequency` config, in seconds).
- *
- * Gladys polls a device at a fixed pace, read once when the device is
- * created and at most once a minute (DEVICE_POLL_FREQUENCIES). The polled
- * devices declare that minute, and the slower interval of the config is
- * applied here by skipping the polls in between: the user can change it at
- * any time, without re-creating the devices.
- *
- * Resolves `true` when the device was read, `false` when the poll was
- * skipped. A read that throws is retried at the next poll.
- */
-export function createPoller() {
-  const lastReads = new Map();
-  return async function pollDevice(gladys, device, config) {
-    const blueprint = findBlueprintByDevice(gladys, device);
-    if (!blueprint || typeof blueprint.onPoll !== 'function') {
-      return false;
-    }
-    const now = Date.now();
-    const lastRead = lastReads.get(device.external_id);
-    if (
-      lastRead !== undefined &&
-      now - lastRead < config.poll_frequency * 1000 - POLL_TOLERANCE_MS
-    ) {
-      return false;
-    }
-    await blueprint.onPoll(gladys, config);
-    lastReads.set(device.external_id, now);
-    return true;
-  };
-}
-
-/**
- * Build the `publishTransports` payload: one entry per blueprint that reports
- * its effective transport (dual-channel devices). Devices with a single,
- * obvious channel simply do not implement `transport()`.
- *
- * A blueprint returns either a plain transport string, or an object
- * `{ transport, degraded, message }` when it needs to flag a degraded state
- * (SDK v0.7+): "it works, but not in the nominal mode" — e.g. local preferred
- * but refused, falling back to cloud. Entries WITHOUT `degraded` clear a
- * previously published degraded state, so nominal blueprints have nothing
- * special to do.
- */
-export function buildTransportEntries(gladys, config) {
-  return DEVICE_BLUEPRINTS.filter((bp) => typeof bp.transport === 'function').map((bp) => {
-    const reported = bp.transport(gladys, config);
-    const entry = typeof reported === 'string' ? { transport: reported } : reported;
-    return { external_id: bp.deviceExternalId(gladys), ...entry };
+/** Reset the store (tests, and credential changes). */
+export function resetStore() {
+  Object.assign(store, {
+    client: null,
+    clientKey: '',
+    records: new Map(),
+    lastRead: 0,
+    lastError: null,
   });
 }
 
-/**
- * Make a device signal itself (blink...) so the user can spot it among
- * identical hardware. Resolves `false` when the device has no way to.
- *
- * Written once, reached from three surfaces: the `identify` manifest action
- * (Configuration screen), the `identify_device` scene action (src/scenes.js)
- * and the button of the `demo_status` dashboard widget (src/widgets.js).
- */
-export async function signalDevice(gladys, externalId, config) {
-  const blueprint = findBlueprintByDevice(gladys, { external_id: externalId });
-  if (!blueprint || typeof blueprint.identify !== 'function') {
-    return false;
+export const getRecords = () => [...store.records.values()];
+export const getLastError = () => store.lastError;
+
+/** Swap the client factory (tests inject a fake cloud). */
+export function setClientFactory(factory) {
+  store.createClient = factory;
+}
+
+/** The cloud client, rebuilt when the credentials or the account unit change. */
+export function getClient(config) {
+  const key = JSON.stringify([
+    config.email,
+    config.password,
+    config.api_url,
+    config.temperature_unit,
+  ]);
+  if (!store.client || store.clientKey !== key) {
+    store.client = store.createClient(config);
+    store.clientKey = key;
+    store.records = new Map();
+    store.lastRead = 0;
   }
-  await blueprint.identify(gladys, { config });
-  return true;
+  return store.client;
+}
+
+async function fireTransitions(gladys, previous, record) {
+  const device = deviceExternalId(gladys, record.id);
+  // One event per TRANSITION, never one per poll.
+  if (previous && previous.online && !record.online) {
+    await gladys.publishSceneEvent(DEVICE_OFFLINE_TRIGGER, { device });
+  }
+  if (record.errorCode !== 0 && record.errorCode !== (previous?.errorCode ?? 0)) {
+    await gladys.publishSceneEvent(ERROR_RAISED_TRIGGER, { device, error_code: record.errorCode });
+  }
 }
 
 /**
- * Handler of the `identify` manifest action: make the chosen device signal
- * itself, and say so under the button.
- *
- * `externalId` comes from the action's dynamic select (`"source": "devices"`
- * in the manifest): the Configuration screen populates the options with the
- * integration's OWN created devices (label = device name, value =
- * external_id), so the user never copies an identifier by hand.
+ * Read the cloud, publish the states, fire the triggers. Resolves the records,
+ * or `null` when skipped (not configured, or not due yet and not forced).
  */
-export async function identifyDevice(gladys, externalId, config) {
-  if (!(await signalDevice(gladys, externalId, config))) {
+export async function refresh(gladys, config, { force = false } = {}) {
+  if (!isConfigured(config)) return null;
+  const now = Date.now();
+  if (
+    !force &&
+    store.lastRead &&
+    now - store.lastRead < config.poll_frequency * 1000 - POLL_TOLERANCE_MS
+  ) {
+    return null;
+  }
+  const client = getClient(config);
+  let records;
+  try {
+    records = await client.listDevices();
+  } catch (err) {
+    store.lastError = err.message;
+    throw err;
+  }
+  store.lastError = null;
+  store.lastRead = now;
+  for (const record of records) {
+    const previous = store.records.get(record.id);
+    store.records.set(record.id, record);
+    if (record.online) {
+      await gladys.publishStates(buildStates(gladys, record));
+    }
+    await fireTransitions(gladys, previous, record).catch((err) =>
+      logger.error('Scene event publication failed', err),
+    );
+  }
+  return records;
+}
+
+/** Discovery payload: one device per boiler of the account. */
+export async function buildDiscoveredDevices(gladys, config) {
+  const records = (await refresh(gladys, config, { force: true })) ?? [];
+  return records.map((record) => buildDevice(gladys, record));
+}
+
+/** Platform id of a device from its external_id, or undefined if not ours. */
+export function findRecordByDevice(gladys, device) {
+  return getRecords().find((r) => deviceExternalId(gladys, r.id) === device.external_id);
+}
+
+/** Resolve the record a `"source": "devices"` field points at. */
+export function findRecordByExternalId(gladys, externalId) {
+  return findRecordByDevice(gladys, { external_id: externalId });
+}
+
+export async function onPoll(gladys, config) {
+  return (await refresh(gladys, config)) !== null;
+}
+
+function checkTarget(celsius) {
+  const value = Number(celsius);
+  if (!Number.isFinite(value) || value < TARGET_MIN_C || value > TARGET_MAX_C) {
+    throw new Error(`Target temperature must be between ${TARGET_MIN_C} and ${TARGET_MAX_C} °C`);
+  }
+  return value;
+}
+
+/** Send a power command and publish the confirmed state. */
+export async function setPower(gladys, config, record, on) {
+  await getClient(config).setPower(record.id, on);
+  record.power = on;
+  await gladys.publishState(
+    gladys.externalIds(DEVICE_TYPE, record.id).feature(FEATURE.POWER),
+    on ? 1 : 0,
+  );
+}
+
+export async function setTargetTemperature(gladys, config, record, celsius) {
+  const value = checkTarget(celsius);
+  await getClient(config).setTargetTemperature(record.id, value);
+  record.targetC = value;
+  await gladys.publishState(
+    gladys.externalIds(DEVICE_TYPE, record.id).feature(FEATURE.TARGET),
+    value,
+  );
+}
+
+/** User command from Gladys on a feature. */
+export async function onSetValue(gladys, { device, feature, value, config }) {
+  const record = findRecordByDevice(gladys, device);
+  if (!record) throw new Error(`Unknown device ${device.external_id}`);
+  const ids = gladys.externalIds(DEVICE_TYPE, record.id);
+  if (feature.external_id === ids.feature(FEATURE.POWER)) {
+    return setPower(gladys, config, record, value === 1);
+  }
+  if (feature.external_id === ids.feature(FEATURE.TARGET)) {
+    return setTargetTemperature(gladys, config, record, value);
+  }
+  throw new Error(`Feature ${feature.external_id} is read-only`);
+}
+
+/** Cloud-only integration: every device reports the cloud transport. */
+export function buildTransportEntries(gladys) {
+  return getRecords().map((record) => ({
+    external_id: deviceExternalId(gladys, record.id),
+    transport: record.online ? DEVICE_TRANSPORTS.CLOUD : DEVICE_TRANSPORTS.UNREACHABLE,
+  }));
+}
+
+/** Handler of the `test_connection` manifest action. */
+export async function testConnection(gladys, { config }) {
+  if (!isConfigured(config)) {
     return {
-      en: 'This device has no way to signal itself.',
-      fr: 'Cet appareil ne peut pas se signaler.',
+      en: 'Fill in your NaviLink e-mail and password first.',
+      fr: "Renseignez d'abord l'e-mail et le mot de passe NaviLink.",
+      de: 'Geben Sie zuerst E-Mail und Passwort von NaviLink ein.',
+      es: 'Introduzca primero el correo y la contraseña de NaviLink.',
     };
   }
+  const records = await refresh(gladys, config, { force: true });
+  const count = records.length;
   return {
-    en: 'Look around: the device is signalling itself.',
-    fr: "Regardez autour de vous : l'appareil se signale.",
+    en: `Connected: ${count} Navien unit(s) found.`,
+    fr: `Connecté : ${count} appareil(s) Navien trouvé(s).`,
+    de: `Verbunden: ${count} Navien-Gerät(e) gefunden.`,
+    es: `Conectado: ${count} aparato(s) Navien encontrado(s).`,
   };
 }
